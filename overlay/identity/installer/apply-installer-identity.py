@@ -82,6 +82,16 @@ def patch_disk_selection(content: str) -> str:
                           "(selectedDisk && (selectedDisk.value === '/dev/null'")
 
 
+def patch_avatar_copies(content: str) -> str:
+    # The setup account may run only the setup backend as root. That backend
+    # copies the chosen picture into every login theme itself, so these early
+    # copies would only raise a sudo password prompt nobody can answer.
+    result, count = re.subn(r"\n *execFile\('sudo', \['cp', src, '/usr/share/sddm/themes/pearOS(?:-dark)?"
+                            r"/faces/\.face\.icon'\]\);", "", content)
+    require(count == 4 and "sudo" not in result, "setup picture copy layout changed")
+    return result
+
+
 def patch_html(content: str, relative: str, root: Path) -> str:
     result = references(visible_text(content))
     # Keep the full original legal terms and attribution in the source. This
@@ -185,7 +195,7 @@ def transform(root: Path) -> list[str]:
         elif relative == "post-install/app/js/engine.js":
             # Product hostname defaults are identity strings; all validation,
             # file operations and upstream theme compatibility paths stay intact.
-            result = content.replace("'pearOS-machine'", "'Xodus-machine'")
+            result = patch_avatar_copies(content.replace("'pearOS-machine'", "'Xodus-machine'"))
         if result != content:
             updates[relative] = result
     require(len(updates) >= 45, "unexpectedly small frontend identity patch")

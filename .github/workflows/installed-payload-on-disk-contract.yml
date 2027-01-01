@@ -7,6 +7,7 @@ on:
       - 'qa/installed-build-provenance.sh'
       - 'qa/installed-system-contract.sh'
       - 'qa/installed-boot-contract.sh'
+      - 'overlay/identity/installed/account-policy.py'
       - '.github/workflows/installed-payload-on-disk-contract.yml'
   workflow_dispatch:
 
@@ -77,6 +78,20 @@ jobs:
           sudo ln -s /usr/lib/systemd/system/sddm.service "$root/etc/systemd/system/display-manager.service"
           sudo ln -s /usr/lib/systemd/system/NetworkManager.service "$root/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
           sudo ln -s /usr/lib/systemd/system/xodus-first-boot.service "$root/etc/systemd/system/multi-user.target.wants/xodus-first-boot.service"
+
+          # Start from the access both pinned installers preset, then lock it
+          # with the same helper they run.
+          sudo mkdir -p "$root/etc/sudoers.d" "$root/home/default" "$root/usr/local/bin"
+          printf 'root:x:0:0::/root:/usr/bin/bash\ndefault:x:1000:985::/home/default:/bin/bash\n' | sudo tee "$root/etc/passwd" >/dev/null
+          printf 'root::20000::::::\ndefault:$6$preset$hash:20000:0:99999:7:::\n' | sudo tee "$root/etc/shadow" >/dev/null
+          sudo chmod 0600 "$root/etc/shadow"
+          printf 'root ALL=(ALL:ALL) ALL\n@includedir /etc/sudoers.d\n' | sudo tee "$root/etc/sudoers" >/dev/null
+          sudo chmod 0440 "$root/etc/sudoers"
+          printf '#!/bin/bash\nexit 0\n' >"$RUNNER_TEMP/post_setup"
+          ! sudo python3 overlay/identity/installed/account-policy.py verify --target-root "$root" || exit 1
+          sudo python3 overlay/identity/installed/account-policy.py harden \
+            --target-root "$root" --setup-program "$RUNNER_TEMP/post_setup"
+
           sudo touch "$esp/vmlinuz-linux" "$esp/initramfs-linux.img"
           sudo tee "$esp/grub/grub.cfg" >/dev/null <<'EOF'
           menuentry 'Xodus' {
@@ -99,6 +114,7 @@ jobs:
           sudo bash qa/installed-payload-on-disk.sh "$image" installed-payload-evidence
           grep -Fqx 'installed_payload_on_disk=pass' installed-payload-evidence/installed-payload-summary.txt
           grep -Fqx 'installed_build_provenance=pass' installed-payload-evidence/installed-payload-summary.txt
+          grep -Fqx 'installed_account_policy=pass' installed-payload-evidence/installed-payload-summary.txt
           grep -Fqx 'candidate_sha=0123456789abcdef0123456789abcdef01234567' installed-payload-evidence/installed-payload-summary.txt
           grep -Fqx 'upstream_sha=89abcdef0123456789abcdef0123456789abcdef' installed-payload-evidence/installed-payload-summary.txt
           grep -Fqx 'installed_system_contract=pass' installed-payload-evidence/system/installed-system-contract.txt

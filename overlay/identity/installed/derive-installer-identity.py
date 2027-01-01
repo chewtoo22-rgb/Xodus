@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive only reviewed graphical identity hooks from the pinned installer.
+"""Derive reviewed identity hooks and the account policy from the pinned installer.
 
 Verification recomputes the result from audited Git objects. A receipt with a
 new self-consistent hash cannot authorize a changed disk or account operation.
@@ -17,6 +17,7 @@ INSTALLER_COMMIT = 'e676698b4a07f797a50fd25241a738ead75248e6'
 ORIGINAL_BLOBS = {
     'system_install/setup': '99046db1958c0f7fe6710f3e7236a6bc2cc4fdde',
     'post-install/post_setup': '784e109f47f4ff906392c5027679d5d81ce76652',
+    'post-install/Makefile': '545d21000167fd10ff3f937c0fec6f605a7cb5b3',
 }
 RECEIPT = 'xodus-installed-identity.json'
 SHA = re.compile(r'^[0-9a-f]{40}$')
@@ -78,6 +79,78 @@ def exact(text, old, new, label):
     return text.replace(old, new)
 
 
+def drop(text, old, label):
+    if text.count(old) != 1:
+        fail('pinned script anchor changed: ' + label)
+    return text.replace(old, '')
+
+
+def derive_accounts(setup, post, makefile):
+    """Remove every password and broad sudo rule the pinned installer presets.
+
+    The owner picks the only password on the first-boot setup screen. Until
+    then account-policy.py keeps all accounts locked and lets the temporary
+    account run the setup backend, and nothing else, as root.
+    """
+    policy = 'python3 /usr/lib/xodus/xodus-account-policy'
+    setup = drop(setup, '  user_passwd="pear"\n  root_passwd="pear"\n', 'preset installer passwords')
+    setup = drop(setup, """  # Change root password to "pear"
+  arch-chroot /mnt chpasswd <<<"root:$root_passwd"
+""", 'preset root password')
+    setup = drop(setup, '  arch-chroot /mnt chpasswd <<<"$USER_NAME:$user_passwd"\n', 'preset setup-account password')
+    setup = exact(setup, '  # Add "default" user to wheel and sudoers, and make the system not to ask sudo password for user \'default\'\n',
+                  '  # Add the temporary "default" user that runs the setup screen on first boot\n', 'setup-account comment')
+    setup = exact(setup, '  echo "default ALL=(ALL) NOPASSWD:ALL" >> /mnt/etc/sudoers\n', f"""
+  # No account on the new disk may have a password before its owner sets one.
+  if ! {policy} harden --target-root /mnt \\
+      --setup-program /usr/share/pearOS-installer/post-install/post_setup; then
+    error_exit "Failed to lock the accounts of the installed system"
+  fi
+""", 'setup-account sudo rule')
+    setup = exact(setup, '  # Sends the install finished messages to the frontend\n', f"""  # Nothing after account creation may bring a password or broad sudo rule back.
+  if ! {policy} verify --target-root /mnt; then
+    error_exit "Installed system failed the account policy check"
+  fi
+
+  # Sends the install finished messages to the frontend
+""", 'final account policy check')
+
+    post = exact(post, 'user_passwd="$4" # user password: pear\n', 'user_passwd="$4" # chosen on the setup screen\n', 'password argument comment')
+    post = exact(post, "# Done FIRST, before any config step below (keymap, locale, timezone,\n# hostname, grub-mkconfig, ...). 'default' has passwordless root\n# (NOPASSWD:ALL) + autologin from the base install; if account creation\n",
+                 "# Done FIRST, before any config step below (keymap, locale, timezone,\n# hostname, grub-mkconfig, ...). 'default' can run this script as root\n# and has autologin from the base install; if account creation\n", 'setup-account privilege comment')
+    post = exact(post, 'ExecStart=/usr/sbin/userdel -rf default\n',
+                 'ExecStartPre=/bin/rm -f /etc/sudoers.d/xodus-setup-user\nExecStart=/usr/sbin/userdel -rf default\n', 'setup rule removal on next boot')
+    # Neither app calls sudo: the store elevates through polkit, which asks for
+    # the password. As root, either one gives its user the whole system.
+    begin = '# NOPASSWD for specific pearOS apps (avoids password prompt for these only)\n'
+    end = '# Profile picture: ~/.face.icon for new user and SDDM themes (critical for login screen)\n'
+    if post.count(begin) != 1 or post.count(end) != 1 or not 0 < post.index(end) - post.index(begin) < 700:
+        fail('pinned script anchor changed: passwordless app rule')
+    block = post[post.index(begin):post.index(end)]
+    if block.count('NOPASSWD:') != 1 or '/usr/bin/pearos-appstore, /usr/bin/pearos-welcome\n' not in block:
+        fail('pinned script anchor changed: passwordless app rule body')
+    post = drop(post, block, 'passwordless app rule')
+    # makepkg must not run as root, and -si would need passwordless pacman for
+    # the temporary account. Build as that account; install as root.
+    post = exact(post, '''  git clone https://aur.archlinux.org/yay.git /tmp/yay-build && \\
+    chown -R default:users /tmp/yay-build && \\
+    su -c "cd /tmp/yay-build && makepkg -si --noconfirm" default && \\
+''', '''  pacman -S --needed --asdeps --noconfirm go && \\
+    git clone https://aur.archlinux.org/yay.git /tmp/yay-build && \\
+    chown -R default:users /tmp/yay-build && \\
+    su -c "cd /tmp/yay-build && makepkg --noconfirm" default && \\
+    pacman -U --noconfirm /tmp/yay-build/yay-[0-9]*.pkg.tar.* && \\
+''', 'yay build without passwordless pacman')
+    post = exact(post, 'echo "=== Xodus Installation Script Completed: $(date) ==="\n', """# Setup is finished, so its sudo rule goes now and not only on the next boot.
+rm -f /etc/sudoers.d/xodus-setup-user
+
+echo "=== Xodus Installation Script Completed: $(date) ==="
+""", 'setup rule removal')
+    # account-policy.py already installed this exact backend, owned by root.
+    makefile = drop(makefile, '\tsudo cp post_setup /usr/local/bin/post_setup\n\tsudo chmod +x /usr/local/bin/post_setup\n', 'setup backend installed by the temporary account')
+    return setup, post, makefile
+
+
 def derive(raw, source):
     setup = raw['system_install/setup'].decode('utf-8')
     setup = exact(setup, "    'breeze-gtk'\n", "    'breeze-gtk'\n    'breeze'\n    'breeze5'\n    'breeze-icons'\n    'breeze-cursors'\n    'qt6-tools'\n", 'Xodus desktop dependencies')
@@ -136,7 +209,9 @@ exit "\\$xodus_restore_status"''', 'restore after first-theme reset')
     post = exact(post, '=== pearOS Post-Install Script Started:', '=== Xodus Post-Install Script Started:', 'post-setup start label')
     post = exact(post, '=== pearOS Installation Script Completed:', '=== Xodus Installation Script Completed:', 'post-setup end label')
     post = exact(post, 'Description=Remove pearOS default live user', 'Description=Remove Xodus default setup user', 'default removal service description')
-    return {'system_install/setup': setup.encode(), 'post-install/post_setup': post.encode()}
+    setup, post, makefile = derive_accounts(setup, post, raw['post-install/Makefile'].decode('utf-8'))
+    return {'system_install/setup': setup.encode(), 'post-install/post_setup': post.encode(),
+            'post-install/Makefile': makefile.encode()}
 
 
 def sha256(data):

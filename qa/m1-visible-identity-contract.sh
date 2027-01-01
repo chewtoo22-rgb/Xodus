@@ -90,7 +90,7 @@ assert text.count('--source-commit ' + source_commit + ' --build-info') == 1, 'i
 assert '@XODUS_SOURCE@' not in text
 info = (profile / 'airootfs/usr/lib/xodus/build-info').read_text().splitlines()
 assert info.count('XODUS_SOURCE_COMMIT=' + source_commit) == 1, 'live provenance source differs'
-for helper in ('xodus-identity-payload', 'xodus-restore-user-identity'):
+for helper in ('xodus-identity-payload', 'xodus-restore-user-identity', 'xodus-account-policy'):
     assert not (profile / 'airootfs/usr/lib/xodus' / helper).exists(), 'late helper incorrectly staged before customize'
 PY
 grep -Fq 'pacman -S --needed --noconfirm qt5-base pkgconf' "$builder"

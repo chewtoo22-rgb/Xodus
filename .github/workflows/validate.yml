@@ -52,6 +52,10 @@ jobs:
         shell: bash
         run: python3 -m unittest qa/test_residual_branding_scan.py
 
+      - name: No preset password or broad sudo on installed systems
+        shell: bash
+        run: python3 -m unittest qa/test_account_policy.py
+
       - name: Required architecture docs
         shell: bash
         run: |

@@ -27,6 +27,43 @@ The audited installer is explicitly whole-disk destructive. Its setup path unmou
 
 The `Installer Target Guard` workflow creates a sparse temporary image, attaches it as a loop device, proves unsafe invocation modes are rejected, proves the marked disposable target is accepted, then mounts that target and proves the guard rejects it again.
 
+## Accounts and passwords on a new install
+
+Nobody can know a password for a freshly installed Xodus disk, because none exists until its owner types one on the first-boot setup screen.
+
+Both installers, online (`system_install/setup`) and offline (Calamares), create a temporary account named `default`. It signs in by itself on the first boot and opens the setup screen. `xodus-account-policy harden` runs right after that account is created and leaves the disk in this state:
+
+- every account is locked, `root` and `default` included;
+- `default` may run one program as root, `/usr/local/bin/post_setup`, which creates the owner's account. The rule is `/etc/sudoers.d/xodus-setup-user`; `post_setup` deletes it when it finishes, and the service that removes `default` on the next boot deletes it again;
+- the live session's conveniences are gone from the disk: the passwordless `wheel` rule, the automatic root console on tty1 and the running SSH server. Turn SSH on with `systemctl enable --now sshd`.
+
+`post_setup` then sets the password the owner chose. Their `sudo` always asks for it. `root` stays locked, so systemd's emergency and rescue shells cannot be opened; repair such a system from the live USB with `arch-chroot`.
+
+The live session itself has no password by design and is unchanged.
+
+These checks fail if a preset password or a broad sudo rule comes back:
+
+| Check | Looks at |
+| --- | --- |
+| `qa/test_account_policy.py` | the helper and the script rules, on disposable roots |
+| `qa/installed-identity-contract.py` | the derived installer scripts, against the pinned originals |
+| `qa/installer-live-root-contract.sh` | the scripts and sudo rules inside a built ISO |
+| `xodus-account-policy verify` | the new disk, as the online installer's last step and again in the destructive VM gate |
+
+### Disks installed from an older image
+
+Images built before this change left a password that is public in the pinned upstream source. The online installer gave `root` a fixed password that setup never changed. The offline installer left `root` with an empty password, started a root console on tty1 and turned on SSH. On such a disk, run:
+
+```sh
+sudo passwd --lock root
+sudo rm -f /etc/sudoers.d/pearos-apps /etc/systemd/system/getty@tty1.service.d/autologin.conf
+sudo sed -i '/^default ALL=(ALL) NOPASSWD:ALL$/d' /etc/sudoers && sudo visudo -c
+id default 2>/dev/null && sudo userdel -r default
+sudo systemctl disable --now sshd   # unless you use SSH
+```
+
+If first-boot setup was never finished, install again instead: that disk still has the public password.
+
 ## Installer VM rehearsal
 
 `qa/installer-vm-rehearsal.sh` checks the non-destructive VM topology separately from the destructive install test. The `Installer VM Rehearsal` workflow:

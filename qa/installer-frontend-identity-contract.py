@@ -72,7 +72,12 @@ def run(source: Path, calamares: Path | None):
                     "if (!hasSelection || !selectedDisk || !selectedDisk.value || (selectedDisk && (selectedDisk.value === '/dev/null'")
             assert after[name].decode() == expected, f"renderer behavior changed: {name}"
         name = "post-install/app/js/engine.js"
-        assert after[name].decode() == before[name].replace(b"\r\n", b"\n").decode().replace("'pearOS-machine'", "'Xodus-machine'")
+        expected = before[name].replace(b"\r\n", b"\n").decode().replace("'pearOS-machine'", "'Xodus-machine'")
+        # The setup account has no sudo rule for these copies; post_setup makes them.
+        copies = [line for line in expected.splitlines(True) if "execFile('sudo', ['cp', src, '/usr/share/sddm/themes/" in line]
+        assert len(copies) == 4 and expected.count("sudo") == 4
+        expected = "".join(line for line in expected.splitlines(True) if line not in copies)
+        assert after[name].decode() == expected
         for name in manifest["frontend"]:
             if name.endswith(".html"):
                 pattern = rb'<p\b[^>]*class="license(?:-agreement)?"[^>]*>.*?</p>'
@@ -110,6 +115,8 @@ def run(source: Path, calamares: Path | None):
             for name, data in before_package.items():
                 if name == "etc/calamares/settings.conf":
                     assert after_package[name] == data.replace(b"branding: pearOS", b"branding: Xodus")
+                elif name == "etc/calamares/" + apply_calamares.ACCOUNTS:
+                    assert after_package[name].decode() == apply_calamares.derive_accounts(data.decode())
                 else:
                     assert after_package[name] == data, f"Calamares source changed: {name}"
             broken = Path(temp) / "live-drift"

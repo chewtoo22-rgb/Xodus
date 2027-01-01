@@ -114,6 +114,7 @@ hook_definition = '''_apply_xodus_visible_identity() {
     python3 "${profile}/xodus-installer/apply-calamares-identity.py" "${pacstrap_dir}" || _msg_error "Xodus Calamares identity failed" 1
     install -Dm0755 "${profile}/xodus-installed/identity-payload.py" "${pacstrap_dir}/usr/lib/xodus/xodus-identity-payload" || _msg_error "Xodus identity transfer helper is missing" 1
     install -Dm0755 "${profile}/xodus-installed/restore-user-identity.py" "${pacstrap_dir}/usr/lib/xodus/xodus-restore-user-identity" || _msg_error "Xodus first-login identity helper is missing" 1
+    install -Dm0755 "${profile}/xodus-installed/account-policy.py" "${pacstrap_dir}/usr/lib/xodus/xodus-account-policy" || _msg_error "Xodus account policy helper is missing" 1
     python3 "${profile}/xodus-installed/derive-installer-identity.py" \\
         --apply-installer "${pacstrap_dir}/usr/share/pearOS-installer" \\
         --original-root "${pacstrap_dir}/usr/share/pearOS-installer" \\
@@ -269,6 +270,11 @@ test -f "$nuc_preflight_source"
 test -f "$build_info_verifier_source"
 install -Dm0755 "$nuc_preflight_source" "$root/pear/airootfs/usr/lib/xodus/xodus-x1-nuc-preflight"
 install -Dm0755 "$build_info_verifier_source" "$root/pear/airootfs/usr/lib/xodus/xodus-build-info-verify"
+
+# The profile ships an outdated copy of the setup backend that overwrites
+# /etc/sudoers. Both installers put the reviewed backend on the new disk, so no
+# image needs this one.
+rm -f -- "$root/pear/airootfs/usr/local/bin/post_setup"
 
 # Install the first-boot foundation into the live payload. It is intentionally
 # present on live media but refuses to complete until booted from an installed

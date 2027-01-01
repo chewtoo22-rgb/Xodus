@@ -52,7 +52,8 @@ elif action == 'backend':
     info = (live / 'usr/lib/xodus/build-info').read_text().splitlines()
     assert info.count('XODUS_SOURCE_COMMIT=' + source) == 1
     for filename, executable in (('identity-payload.py', 'xodus-identity-payload'),
-                                 ('restore-user-identity.py', 'xodus-restore-user-identity')):
+                                 ('restore-user-identity.py', 'xodus-restore-user-identity'),
+                                 ('account-policy.py', 'xodus-account-policy')):
         installed = live / 'usr/lib/xodus' / executable
         assert installed.read_bytes() == (profile / 'xodus-installed' / filename).read_bytes()
         assert stat.S_IMODE(installed.stat().st_mode) == 0o755, 'helper is not executable after customize'
@@ -79,6 +80,7 @@ _msg_error() { printf '%s\n' "$1" >&2; exit "${2:-1}"; }
 _make_customize_airootfs() {
   test ! -e "$pacstrap_dir/usr/lib/xodus/xodus-identity-payload"
   test ! -e "$pacstrap_dir/usr/lib/xodus/xodus-restore-user-identity"
+  test ! -e "$pacstrap_dir/usr/lib/xodus/xodus-account-policy"
   mkdir -p "$pacstrap_dir/usr/share/pearOS-installer"
   printf 'customize\n' >> "$XODUS_TEST_EVENT_LOG"
 }
@@ -112,6 +114,7 @@ def run(builder, source_profile, scratch, source):
                       'xodus-installed/derive-installer-identity.py': 'backend',
                       'xodus-installed/identity-payload.py': 'capture',
                       'xodus-installed/restore-user-identity.py': 'restore',
+                      'xodus-installed/account-policy.py': 'account-policy',
                       'xodus-boot-contract/verify-boot-identity.py': 'boot-validation',
                       'xodus-graphical-contract/qa/verify-graphical-identity.py': 'graphical-validation'}
     for relative, action in shell_helpers.items():

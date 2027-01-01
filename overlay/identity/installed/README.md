@@ -21,6 +21,9 @@ scripts before installer derivation. Then:
 3. Run `identity-payload.py capture <live-root>` as the final graphical payload
    step, before the package list and SquashFS are made.
 
+Install `account-policy.py` as `/usr/lib/xodus/xodus-account-policy`, mode `0755`,
+in the same step as the other two helpers. Both installers run it on the new disk.
+
 The audited original checkout must be at installer commit
 `e676698b4a07f797a50fd25241a738ead75248e6` with protected working files byte-identical
 to their Git blobs. Use a Linux checkout with LF bytes. Frontend-only changes do
@@ -69,9 +72,17 @@ including the existing account and autologin settings. The reviewed Xodus
 selection then applies consistently. Unsafe configuration paths are rejected.
 
 No helper partitions disks, creates accounts, installs drivers or enables
-services. Every original setup/post-setup disk, account and driver command is
-unchanged. The post-setup script retains upstream account lockdown, sudoers
-checks and removal of the temporary default user.
+services. Every original setup/post-setup disk and driver command is unchanged.
+
+## Accounts
+
+The derivation also removes the access that the pinned scripts preset: the fixed
+`root` and `default` passwords, the blanket sudo rule for `default`, and the
+passwordless rule for two desktop apps. `account-policy.py` locks every account
+on the new disk instead and lets `default` run only the first-boot backend as
+root. The yay build still runs as `default`, but root installs the result. The
+setup Makefile no longer copies the backend, because the installer already did.
+`docs/INSTALLER_SAFETY.md` describes the result and how to fix an older disk.
 
 ## First login
 

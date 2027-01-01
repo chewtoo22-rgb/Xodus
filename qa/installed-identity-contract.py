@@ -36,6 +36,7 @@ def module(name, path):
 payload = module('identity_payload', HERE / 'identity-payload.py')
 derive = module('derive_installer', HERE / 'derive-installer-identity.py')
 restore = module('restore_identity', HERE / 'restore-user-identity.py')
+accounts = module('installer_account_policy_contract', REPO / 'qa/installer_account_policy_contract.py')
 
 
 def write(root, relative, data, mode=0o644):
@@ -462,16 +463,34 @@ class InstallerDerivationContract(unittest.TestCase):
         self.assertLess(setup.index('--phase boot'), setup.index('arch-chroot /mnt mkinitcpio'))
         self.assertGreater(setup.index('--phase full'), setup.rindex('rm -rf /mnt/usr/share/applications/'))
         self.assertLess(post.index('"$THEME_SWITCHER" --$THEME_MODE'), post.index('xodus-restore-user-identity'))
-        # No executable disk or account command from the pinned originals may
-        # change; only graphical selectors and the new read-only/copy hooks do.
+        # No disk, driver or account command from the pinned originals may
+        # change, except the preset passwords that the account policy removes.
+        preset = ['  arch-chroot /mnt chpasswd <<<"root:$root_passwd"', '  arch-chroot /mnt chpasswd <<<"$USER_NAME:$user_passwd"']
         command_prefixes = ('wipefs ', 'parted ', 'sgdisk ', 'mkfs.', 'pacstrap ', 'useradd ',
                             'chpasswd ', 'usermod ', 'chwd ', 'grub-install ', 'loadkeys ')
         def protected(text):
             return [line for line in text.splitlines() if any(prefix in line for prefix in command_prefixes)]
         for relative, data in self.original.items():
-            self.assertEqual(protected(data.decode()), protected((self.embedded / relative).read_text()))
-            subprocess.run(['bash', '-n', str(self.embedded / relative)], check=True)
+            expected = protected(data.decode())
+            if relative == 'system_install/setup':
+                self.assertEqual([line for line in expected if line in preset], preset)
+                expected = [line for line in expected if line not in preset]
+            self.assertEqual(expected, protected((self.embedded / relative).read_text()))
+            if not relative.endswith('Makefile'):
+                subprocess.run(['bash', '-n', str(self.embedded / relative)], check=True)
             self.assertNotIn(b'\r', (self.embedded / relative).read_bytes())
+
+    def test_derived_scripts_preset_no_password_or_broad_sudo(self):
+        offline = ('- command: "arch-chroot ${ROOT} useradd default"\n'
+                   '- command: "' + accounts.HARDEN + '${ROOT}"\n')
+        def check():
+            return accounts.check(*((self.embedded / relative).read_text() for relative in (
+                'system_install/setup', 'post-install/post_setup', 'post-install/Makefile')), offline)
+        pinned = '\n'.join(check())
+        for reason in ('presets a password', 'sets a password', 'grants sudo with no password'):
+            self.assertIn(reason, pinned)
+        self.process()
+        self.assertEqual(check(), [])
 
     def test_updated_self_hash_cannot_authorize_installer_mutation(self):
         self.process()
