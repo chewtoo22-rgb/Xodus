@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/pearOS-archlinux/filesystem.git",
-  "commit": "19bb5905cf6391ee83f8c288ea97cd6d7511b8c7",
+  "commit": "92418c98556cb3c5d25632b75b4e878a1df3ee5d",
   "package": "filesystem",
-  "version": "2026.12.01-1",
-  "package_sha256": "2ef60639ebec8b1f4c07ebce0472a5f9a308facaa0f92ea2fd74589de306d58f"
+  "version": "2027.01.01-1",
+  "package_sha256": "959da538223b3ba86e87d4c90031f28e561a1578417e3f74e3dc2af411e6fdc9"
 }
