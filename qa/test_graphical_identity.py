@@ -162,15 +162,15 @@ class RetainedGraphicalIdentityTests(unittest.TestCase):
 
     def test_altered_base_version_fails(self):
         path = self.root / 'usr/lib/os-release'
-        path.write_text(path.read_text().replace('VERSION="26.12"', 'VERSION="99.0"'))
+        path.write_text(path.read_text().replace('VERSION="27.1"', 'VERSION="99.0"'))
         with self.assertRaisesRegex(gate.IdentityError, 'release identity differs'):
             self.verify()
 
     def test_real_filename_image_provenance_is_accepted(self):
         original = self.root / 'usr/lib/xodus/upstream-os-release'
-        original.write_text(original.read_text().replace('IMAGE_ID=pearos-nicec0re', 'IMAGE_ID=Xodus-reference').replace('IMAGE_VERSION=26.12', 'IMAGE_VERSION=2026.10'))
+        original.write_text(original.read_text().replace('IMAGE_ID=pearos-nicec0re', 'IMAGE_ID=Xodus-reference').replace('IMAGE_VERSION=27.1', 'IMAGE_VERSION=2026.10'))
         release = self.root / 'usr/lib/os-release'
-        release.write_text(release.read_text().replace('IMAGE_VERSION="26.12"', 'IMAGE_VERSION="2026.10"'))
+        release.write_text(release.read_text().replace('IMAGE_VERSION="27.1"', 'IMAGE_VERSION="2026.10"'))
         self.assertEqual(self.verify()['graphical_identity'], 'pass')
 
     def test_unreviewed_filename_image_provenance_fails(self):
@@ -181,7 +181,7 @@ class RetainedGraphicalIdentityTests(unittest.TestCase):
 
     def test_forged_separate_base_provenance_fails(self):
         original = (self.root / 'usr/lib/xodus/upstream-os-release').read_text()
-        self.write('usr/lib/xodus/upstream-etc-os-release', original.replace('VERSION="26.12"', 'VERSION="99.1"').encode())
+        self.write('usr/lib/xodus/upstream-etc-os-release', original.replace('VERSION="27.1"', 'VERSION="99.1"').encode())
         with self.assertRaisesRegex(gate.IdentityError, 'files disagree'):
             self.verify()
 

@@ -68,7 +68,7 @@ printf 'squashfs_path=%s\n' "$sfs_path" | tee "$outdir/iso-layout.txt"
 
 installer_listing="$work/installer-layout.full.txt"
 unsquashfs -ll "$sfs" \
-  | awk '/pearOS-installer|bin_install|system_install\/setup|xodus-live-desktop-probe|usr\/lib\/xodus\/build-info/ {print}' \
+  | awk '/pearOS-installer|bin_install|system_install\/setup|xodus-live-desktop-probe|usr\/lib\/xodus\/build-info|usr\/local\/bin\/post_setup/ {print}' \
   >"$installer_listing"
 head -n 200 "$installer_listing" >"$outdir/installer-layout.txt" || true
 
@@ -101,6 +101,10 @@ if [[ -f "$identity_dir/derive-installer-identity.py" ]]; then
   identity_contract=1
   identity_surfaces=(
     usr/share/pearOS-installer/post-install/post_setup
+    usr/share/pearOS-installer/post-install/Makefile
+    etc/calamares/modules/shellprocess-pear-autouser.conf
+    etc/sudoers
+    etc/sudoers.d
     usr/share/pearOS-installer/xodus-installed-identity.json
     usr/lib/xodus/identity-payload.json
   )
@@ -115,7 +119,8 @@ xodus_executables=(
   "$probe_rel"
 )
 if (( identity_contract )); then
-  xodus_executables+=(usr/lib/xodus/xodus-identity-payload usr/lib/xodus/xodus-restore-user-identity)
+  xodus_executables+=(usr/lib/xodus/xodus-identity-payload usr/lib/xodus/xodus-restore-user-identity
+    usr/lib/xodus/xodus-account-policy)
 fi
 if [[ -f "$repo_root/scripts/xodus-ai-select.py" ]]; then
   xodus_executables+=(usr/lib/xodus/xodus-ai-select.py)
@@ -224,12 +229,20 @@ if (( identity_contract )); then
     --verify-installer "$work/root/usr/share/pearOS-installer" \
     --original-root "$work/audited-installer" --source-commit "$qualified_source_sha" \
     --build-info "$embedded_build_info" | tee "$outdir/installer-identity-derivation.txt"
-  for helper in identity-payload restore-user-identity; do
+  for helper in identity-payload restore-user-identity account-policy; do
     cmp "$identity_dir/$helper.py" "$work/root/usr/lib/xodus/xodus-$helper" || {
       echo "ERROR: embedded identity helper differs from reviewed source: $helper" >&2
       exit 25
     }
   done
+  # Both install routes in this exact image must leave every password unset.
+  # A selective extraction cannot show an absent file, so read the listing too.
+  if grep -Eq 'squashfs-root/usr/local/bin/post_setup$' "$installer_listing"; then
+    echo 'ERROR: live root still ships the outdated setup backend' >&2
+    exit 27
+  fi
+  python3 "$repo_root/qa/installer_account_policy_contract.py" "$work/root" \
+    | tee "$outdir/installer-account-policy.txt"
   python3 "$repo_root/qa/identity-payload-extract-paths.py" \
     "$work/root/usr/lib/xodus/identity-payload.json" --expected-source "$qualified_source_sha" \
     >"$work/identity-extraction-paths.txt"

@@ -61,6 +61,7 @@ if [[ -f "$identity_deriver" ]]; then
   mkdir -p "$identity_installer/system_install" "$identity_installer/post-install"
   cp "$setup" "$identity_installer/system_install/setup"
   cp "$audit_dir/post-install/post_setup" "$identity_installer/post-install/post_setup"
+  cp "$audit_dir/post-install/Makefile" "$identity_installer/post-install/Makefile"
   printf 'XODUS_SOURCE_COMMIT=%s\nXODUS_INSTALLER_COMMIT=%s\n' \
     "$qualification_sha" "$REF" >"$outdir/identity-build-info"
   python3 "$identity_deriver" --apply-installer "$identity_installer" \

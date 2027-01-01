@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Xodus presentation to the audited Calamares package after installation."""
+"""Apply Xodus presentation and account policy to the audited Calamares package."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ import re
 import shutil
 
 HERE = Path(__file__).resolve().parent
+ACCOUNTS = "modules/shellprocess-pear-autouser.conf"
 
 
 def require(condition: bool, message: str) -> None:
@@ -26,6 +27,22 @@ def regular(root: Path, relative: str) -> Path:
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def derive_accounts(content: str) -> str:
+    """Replace the preset password and blanket sudo rule with the account policy."""
+    def once(text: str, old: str, new: str) -> str:
+        require(text.count(old) == 1, f"setup account command changed: {old.strip()}")
+        return text.replace(old, new)
+
+    content = once(content, "    # Password: pearos  (you can change this later with `passwd default`)\n",
+                   "    # Password: none. The account is locked; its owner picks one during setup.\n")
+    content = once(content, """    - command: "arch-chroot ${ROOT} bash -c \\"echo 'default:pearos' | chpasswd\\""\n""", "")
+    content = once(content, """    - command: "bash -c \\"printf 'default ALL=(ALL) NOPASSWD:ALL\\n' >> ${ROOT}/etc/sudoers\\"\"""",
+                   '    - command: "python3 /usr/lib/xodus/xodus-account-policy harden --target-root ${ROOT} '
+                   '--setup-program /usr/share/pearOS-installer/post-install/post_setup"\n')
+    require("chpasswd" not in content and "NOPASSWD" not in content, "setup account commands still preset access")
+    return content
 
 
 def transform(live_root: Path) -> None:
@@ -51,9 +68,10 @@ def transform(live_root: Path) -> None:
     require(not record_path.exists() and not record_path.is_symlink(), "identity record already exists")
     protected = {p.relative_to(root).as_posix(): digest(p) for p in root.rglob("*")
                  if p.is_file() and not p.is_symlink() and not p.is_relative_to(root / "branding")
-                 and p != root / "settings.conf"}
+                 and p not in (root / "settings.conf", root / ACCOUNTS)}
     settings, count = re.subn(r"(?m)^branding: pearOS$", "branding: Xodus", original["settings.conf"].decode())
     require(count == 1, "branding selector layout changed")
+    accounts = derive_accounts(original[ACCOUNTS].decode())
     description = original["branding/pearOS/branding.desc"].decode()
     replacements = {
         "componentName": "Xodus", "productName": "Xodus", "shortProductName": "Xodus",
@@ -79,13 +97,15 @@ def transform(live_root: Path) -> None:
     for name in ("xodus-installer-mark.svg", "xodus-installer-wallpaper.svg"):
         shutil.copyfile(HERE / "assets" / name, destination / name)
     (root / "settings.conf").write_text(settings, encoding="utf-8", newline="\n")
+    (root / ACCOUNTS).write_text(accounts, encoding="utf-8", newline="\n")
     require(all(digest(root / name) == sha for name, sha in protected.items()),
             "Calamares install behavior changed")
     record = {"schema": 1, "source_package": f'{manifest["package"]}-{manifest["version"]}',
               "protected": protected, "files": {p.relative_to(root).as_posix(): digest(p)
-              for p in destination.iterdir()}, "settings.conf": digest(root / "settings.conf")}
+              for p in destination.iterdir()}, "settings.conf": digest(root / "settings.conf"),
+              "account_policy": {ACCOUNTS: digest(root / ACCOUNTS)}}
     (root / "xodus-calamares-identity.json").write_text(json.dumps(record, indent=2) + "\n", newline="\n")
-    print("Applied Xodus Calamares identity; install module and launch hashes unchanged")
+    print("Applied Xodus Calamares identity and account policy; other module and launch hashes unchanged")
 
 
 if __name__ == "__main__":

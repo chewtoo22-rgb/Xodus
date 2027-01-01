@@ -13,7 +13,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 system_contract="$repo_root/qa/installed-system-contract.sh"
 boot_contract="$repo_root/qa/installed-boot-contract.sh"
 provenance_contract="$repo_root/qa/installed-build-provenance.sh"
-[[ -f "$system_contract" && -f "$boot_contract" && -f "$provenance_contract" ]] || {
+account_policy="$repo_root/overlay/identity/installed/account-policy.py"
+[[ -f "$system_contract" && -f "$boot_contract" && -f "$provenance_contract" && -f "$account_policy" ]] || {
   echo "ERROR: installed payload contract dependency missing" >&2
   exit 66
 }
@@ -90,6 +91,8 @@ sudo mount -o ro "$efi_dev" "$esp_mnt"
 # independently derives the same layout from the installed fstab.
 bash "$system_contract" "$root_mnt" "$outdir/system" "$esp_mnt"
 bash "$boot_contract" "$root_mnt" "$esp_mnt" "$outdir/boot"
+# Nobody has run setup on this disk yet, so no account may accept a password.
+sudo python3 "$account_policy" verify --target-root "$root_mnt" | tee "$outdir/account-policy.txt"
 bash "$provenance_contract" "$root_mnt" | tee "$outdir/build-provenance.txt"
 
 candidate_sha=$(sed -n 's/^candidate_sha=//p' "$outdir/build-provenance.txt")
@@ -104,6 +107,7 @@ upstream_sha=$(sed -n 's/^upstream_sha=//p' "$outdir/build-provenance.txt")
   echo "installed_system_contract=pass"
   echo "installed_boot_contract=pass"
   echo "installed_build_provenance=pass"
+  echo "installed_account_policy=pass"
   echo "candidate_sha=$candidate_sha"
   echo "upstream_sha=$upstream_sha"
   echo "image_format=$format"
