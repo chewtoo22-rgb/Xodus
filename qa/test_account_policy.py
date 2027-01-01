@@ -75,6 +75,11 @@ class AccountPolicy(unittest.TestCase):
         path.chmod(mode)
         return path
 
+    def snapshot(self):
+        # Never follow a link: one case points at the host's own shadow file.
+        return {path: os.readlink(path) if path.is_symlink() else path.is_file() and path.read_bytes()
+                for path in self.root.rglob('*')}
+
     def harden(self):
         policy.harden(self.root, self.program)
 
@@ -140,11 +145,10 @@ class AccountPolicy(unittest.TestCase):
             with self.subTest(name):
                 self.setUp()
                 break_it()
-                before = {path: (path.is_symlink(), path.is_file() and path.read_bytes()) for path in self.root.rglob('*')}
+                before = self.snapshot()
                 with self.assertRaises(ValueError):
                     self.harden()
-                self.assertEqual(before, {path: (path.is_symlink(), path.is_file() and path.read_bytes())
-                                          for path in self.root.rglob('*')})
+                self.assertEqual(before, self.snapshot())
 
     def test_command_line_refuses_the_running_system(self):
         for command in (['verify', '--target-root', '/'], ['harden', '--target-root', '/', '--setup-program', str(self.program)]):
